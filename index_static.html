@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mağaza Rakamları Dashboard (Statik)</title>
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Crect width='100%25' height='100%25' fill='%23000'/%3E%3Ctext x='50%25' y='55%25' dominant-baseline='middle' text-anchor='middle' font-family='Arial' font-size='80' fill='%23fff'%3EMS%3C/text%3E%3C/svg%3E">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    body { background: #f9fafb; }
+  </style>
+</head>
+<body class="min-h-screen text-gray-900">
+  <div class="max-w-6xl mx-auto px-4 py-6">
+    <header class="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+      <div>
+        <h1 class="text-2xl font-bold">Mağaza Rakamları Dashboard</h1>
+        <p class="text-sm text-gray-600">Statik sürüm: React/Babel yok. GitHub Pages & iPhone Safari için optimize.</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <label class="inline-block cursor-pointer text-sm bg-white border px-3 py-2 rounded-xl shadow-sm hover:shadow">
+          CSV İçe Aktar
+          <input id="csvInput" type="file" accept=".csv" class="hidden">
+        </label>
+        <button id="exportBtn" class="text-sm bg-white border px-3 py-2 rounded-xl shadow-sm hover:shadow">Dışa Aktar</button>
+        <button id="clearBtn" class="text-sm bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-xl hover:bg-red-100">Temizle</button>
+      </div>
+    </header>
+
+    <section class="mt-6 grid gap-3 sm:grid-cols-3">
+      <div>
+        <label class="text-xs text-gray-600">Ay</label>
+        <select id="monthFilter" class="w-full bg-white border rounded-xl px-3 py-2"></select>
+      </div>
+      <div class="sm:col-span-2 flex items-end text-xs text-gray-600">
+        <p class="leading-tight">İpucu: Safari → Paylaş → “Ana Ekrana Ekle” ile uygulama gibi kullan.</p>
+      </div>
+    </section>
+
+    <section id="kpis" class="mt-6 grid gap-3 sm:grid-cols-3"></section>
+
+    <section class="mt-8 grid gap-6">
+      <div class="bg-white rounded-2xl p-4 shadow-sm border">
+        <h3 class="font-semibold mb-2">Aylık Ciro</h3>
+        <canvas id="ciroChart" height="160"></canvas>
+      </div>
+      <div class="bg-white rounded-2xl p-4 shadow-sm border">
+        <h3 class="font-semibold mb-2">Aylık UPT ve CR</h3>
+        <canvas id="uptCrChart" height="160"></canvas>
+      </div>
+    </section>
+
+    <section class="mt-8 bg-white rounded-2xl p-4 shadow-sm border">
+      <h3 class="font-semibold">Ekip Kırılımı <span id="ekipAy"></span></h3>
+      <div id="ekipGrid" class="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3"></div>
+    </section>
+
+    <section class="mt-8 text-xs text-gray-500">
+      <details>
+        <summary class="cursor-pointer select-none">CSV şemasını göster</summary>
+        <pre class="bg-gray-100 p-3 rounded-xl mt-2 overflow-auto text-[10px]">
+year,month,person,ciro,satis,fatura,kisi_girisi,hedef_ciro,hedef_upt,hedef_cr,is_store_total,upt
+2025,2025-05,STORE,4693348,1574,950,19308,5500000,1.70,4.50,true,
+2025,2025-05,Gizem,770691,277,151,,,,false,
+2025,2025-05,Ömer,1089972,377,221,,,,false,
+        </pre>
+      </details>
+    </section>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "magaza_rakamlari_v1_static";
+    const number = v => isNaN(+v) ? 0 : +v;
+    const fmt = (n,d=2) => Number(n||0).toFixed(d);
+    const fmtTL = (n)=> {
+      try { return new Intl.NumberFormat("tr-TR", {style:"currency",currency:"TRY",maximumFractionDigits:0}).format(Number(n||0)); }
+      catch { return (Math.round(n||0)) + " TL"; }
+    };
+    const ayAdi = m => {
+      const [y,mm] = m.split("-");
+      const tr = ["Ocak","Şubat","Mart","Nisan","Mayıs","Haziran","Temmuz","Ağustos","Eylül","Ekim","Kasım","Aralık"];
+      return tr[Number(mm)-1] + " " + y;
+    };
+
+    const demoRows = [
+      { year: 2025, month: "2025-01", person: "STORE", ciro: 3822674, satis: 1495, fatura: 810, kisi_girisi: 20193, hedef_ciro: 3500000, hedef_upt: 1.60, hedef_cr: 5.00, is_store_total: true },
+      { year: 2025, month: "2025-01", person: "Gizem", ciro: 733267, satis: 298, fatura: 156 },
+      { year: 2025, month: "2025-01", person: "Ömer", ciro: 923871, satis: 351, fatura: 175 },
+      { year: 2025, month: "2025-01", person: "Sahra", ciro: 726486, satis: 293, fatura: 184 },
+      { year: 2025, month: "2025-01", person: "Kemal", ciro: 911424, satis: 339, fatura: 198 },
+      { year: 2025, month: "2025-01", person: "Alicem", ciro: 596064, satis: 238, fatura: 121 },
+
+      { year: 2025, month: "2025-02", person: "STORE", ciro: 4048181, satis: 1516, fatura: 859, kisi_girisi: 20165, hedef_ciro: 3816938, hedef_upt: 1.81, hedef_cr: 4.10, is_store_total: true },
+      { year: 2025, month: "2025-02", person: "Ömer", ciro: 1006956, satis: 391, fatura: 215 },
+      { year: 2025, month: "2025-02", person: "Gizem", ciro: 805924, satis: 303, fatura: 175 },
+      { year: 2025, month: "2025-02", person: "Sahra", ciro: 786981, satis: 260, fatura: 163 },
+      { year: 2025, month: "2025-02", person: "Kemal", ciro: 713394, satis: 255, fatura: 153 },
+      { year: 2025, month: "2025-02", person: "Alicem", ciro: 711214, satis: 298, fatura: 153 },
+
+      { year: 2025, month: "2025-03", person: "Ömer", ciro: 1027946, satis: 376, fatura: 202 },
+
+      { year: 2025, month: "2025-04", person: "STORE", ciro: 4800852, satis: 1729, fatura: 1009, kisi_girisi: 22129, hedef_ciro: 6000000, hedef_upt: 1.80, hedef_cr: 5.50, is_store_total: true },
+      { year: 2025, month: "2025-04", person: "Gizem", ciro: 1108862, satis: 400, fatura: 218 },
+      { year: 2025, month: "2025-04", person: "Ömer", ciro: 1010667, satis: 365, fatura: 223 },
+      { year: 2025, month: "2025-04", person: "Sahra", ciro: 1012913, satis: 371, fatura: 215 },
+      { year: 2025, month: "2025-04", person: "Kemal", ciro: 826804, satis: 287, fatura: 179 },
+      { year: 2025, month: "2025-04", person: "Alicem", ciro: 752377, satis: 261, fatura: 153 },
+
+      { year: 2025, month: "2025-05", person: "STORE", ciro: 4693348, satis: 1574, fatura: 950, kisi_girisi: 19308, hedef_ciro: 5500000, hedef_upt: 1.70, hedef_cr: 4.50, is_store_total: true },
+      { year: 2025, month: "2025-05", person: "Gizem", ciro: 770691, satis: 277, fatura: 151 },
+      { year: 2025, month: "2025-05", person: "Ömer", ciro: 1089972, satis: 377, fatura: 221 },
+      { year: 2025, month: "2025-05", person: "Sahra", ciro: 1318981, satis: 410, fatura: 268 },
+      { year: 2025, month: "2025-05", person: "Kemal", ciro: 877380, satis: 280, fatura: 179 },
+      { year: 2025, month: "2025-05", person: "Alicem", ciro: 664416, satis: 230, fatura: 136 },
+
+      { year: 2025, month: "2025-06", person: "Gizem", ciro: 1202119, satis: 448, fatura: 250 },
+      { year: 2025, month: "2025-06", person: "Ömer", ciro: 1309213, satis: 459, fatura: 267 },
+      { year: 2025, month: "2025-06", person: "Sahra", ciro: 1280593, satis: 464, fatura: 259 },
+      { year: 2025, month: "2025-06", person: "Kemal", ciro: 726027, satis: 267, fatura: 150 },
+      { year: 2025, month: "2025-06", person: "Hasan", ciro: 700474, satis: 275, fatura: 160 },
+    ];
+
+    let rows = [];
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      rows = raw ? JSON.parse(raw) : demoRows.slice();
+    } catch { rows = demoRows.slice(); }
+
+    function computeRow(r){
+      const satis = number(r.satis);
+      const fatura = number(r.fatura);
+      const kisi = number(r.kisi_girisi);
+      const ciro = number(r.ciro);
+      const upt = fatura ? satis/fatura : (r.upt || 0);
+      const cr = kisi ? (fatura/kisi)*100 : 0;
+      return Object.assign({}, r, {satis, fatura, kisi_girisi:kisi, ciro, upt, cr});
+    }
+
+    function uniq(arr){ return Array.from(new Set(arr)); }
+
+    function render(){
+      // save
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(rows)); } catch {}
+
+      const computed = rows.map(computeRow);
+      const months = uniq(computed.map(r=>r.month)).sort();
+      const monthSel = document.getElementById("monthFilter");
+      monthSel.innerHTML = '<option value=\"\">Tümü</option>' + months.map(m=>`<option value=\"${m}\">${ayAdi(m)}</option>`).join('');
+
+      const selected = monthSel.value;
+      const monthData = computed.filter(r=> !selected || r.month === selected);
+      const store = monthData.find(r=> r.is_store_total);
+      const team = monthData.filter(r=> !r.is_store_total);
+
+      // KPI
+      const kpis = document.getElementById("kpis");
+      kpis.innerHTML = '';
+      if (store){
+        const hgoC = store.hedef_ciro ? (store.ciro/store.hedef_ciro)*100 : null;
+        const hgoU = store.hedef_upt ? (store.upt/store.hedef_upt)*100 : null;
+        const hgoR = store.hedef_cr ? (store.cr/store.hedef_cr)*100 : null;
+        const items = [
+          {label:'Ciro', value: fmtTL(store.ciro), sub: store.hedef_ciro? `Hedef: ${fmtTL(store.hedef_ciro)} | HGO: ${Math.round(hgoC)}%`: ''},
+          {label:'UPT', value: fmt(store.upt,2), sub: store.hedef_upt? `Hedef: ${fmt(store.hedef_upt,2)} | HGO: ${Math.round(hgoU)}%`: ''},
+          {label:'CR', value: fmt(store.cr,2)+'%', sub: store.hedef_cr? `Hedef: ${fmt(store.hedef_cr,2)}% | HGO: ${Math.round(hgoR)}%`: ''},
+          {label:'Satış Miktarı', value: (team.reduce((a,b)=>a+b.satis,0) || store.satis || 0), sub:'Toplam adet'},
+          {label:'Fatura', value: (team.reduce((a,b)=>a+b.fatura,0) || store.fatura || 0), sub:'Toplam fatura'},
+          {label:'Kişi Girişi', value: (store.kisi_girisi || 0), sub:'Footfall'},
+        ];
+        items.forEach(c=>{
+          const card = document.createElement('div');
+          card.className = 'bg-white rounded-2xl p-4 shadow-sm border';
+          card.innerHTML = `<div class="text-xs text-gray-500">${c.label}</div>
+                            <div class="text-xl font-semibold mt-1">${c.value}</div>
+                            ${c.sub? `<div class="text-xs text-gray-500 mt-1">${c.sub}</div>`:''}`;
+          kpis.appendChild(card);
+        });
+      }
+
+      // Charts (monthly store totals only)
+      const monthsStore = uniq(computed.filter(r=>r.is_store_total).map(r=>r.month)).sort();
+      const series = monthsStore.map(m=>{
+        const r = computed.find(x=>x.is_store_total && x.month===m) || {};
+        return {label: ayAdi(m), ciro: r.ciro||0, upt: r.upt||0, cr: r.cr||0};
+      });
+
+      // Ciro bar
+      if (window.ciroChartObj) window.ciroChartObj.destroy();
+      window.ciroChartObj = new Chart(document.getElementById('ciroChart').getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels: series.map(s=>s.label),
+          datasets: [{ label: 'Ciro', data: series.map(s=>s.ciro) }]
+        },
+        options: {
+          responsive: true,
+          scales: { y: { beginAtZero: true } }
+        }
+      });
+
+      // UPT + CR line
+      if (window.uptCrChartObj) window.uptCrChartObj.destroy();
+      window.uptCrChartObj = new Chart(document.getElementById('uptCrChart').getContext('2d'), {
+        type: 'line',
+        data: {
+          labels: series.map(s=>s.label),
+          datasets: [
+            { label: 'UPT', data: series.map(s=>s.upt), tension: 0.2 },
+            { label: 'CR', data: series.map(s=>s.cr), tension: 0.2 }
+          ]
+        },
+        options: {
+          responsive: true,
+          scales: { y: { beginAtZero: true } }
+        }
+      });
+
+      // Team grid
+      document.getElementById('ekipAy').textContent = selected ? '– ' + ayAdi(selected) : '';
+      const grid = document.getElementById('ekipGrid');
+      grid.innerHTML = '';
+      const teamData = team;
+      if (teamData.length === 0) {
+        grid.innerHTML = '<div class="text-sm text-gray-500">Bu ay için bireysel veri yok.</div>';
+      } else {
+        teamData.forEach(rc=>{
+          const upt = rc.fatura ? rc.satis/rc.fatura : 0;
+          const d = document.createElement('div');
+          d.className = 'border rounded-xl p-3';
+          d.innerHTML = `<div class="font-medium">${rc.person}</div>
+                         <div class="text-xs text-gray-500">Ciro: ${fmtTL(rc.ciro)}</div>
+                         <div class="text-xs text-gray-500">Satış: ${rc.satis} • Fatura: ${rc.fatura}</div>
+                         <div class="text-xs text-gray-500">UPT: ${fmt(upt,2)}</div>`;
+          grid.appendChild(d);
+        });
+      }
+    }
+
+    // Filters
+    document.getElementById('monthFilter').addEventListener('change', render);
+    // CSV import
+    document.getElementById('csvInput').addEventListener('change', (e)=>{
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const text = String(reader.result||'');
+          const lines = text.split(/\r?\n/).filter(x=>x.trim().length);
+          const headers = lines.shift().split(',').map(h=>h.trim());
+          const out = lines.map(line=>{
+            const cells = line.split(',').map(x=>x.trim());
+            const obj = {};
+            headers.forEach((h,i)=> obj[h] = cells[i]);
+            obj.year = number(obj.year);
+            obj.is_store_total = String(obj.is_store_total||'').toLowerCase() === 'true';
+            ['ciro','satis','fatura','kisi_girisi','hedef_ciro','hedef_upt','hedef_cr','upt'].forEach(k=>{
+              if (obj[k] !== undefined) obj[k] = number(obj[k]);
+            });
+            return obj;
+          });
+          rows = rows.concat(out);
+          render();
+        } catch { alert('CSV okunamadı. Başlıklar doğru mu?'); }
+      };
+      reader.readAsText(f);
+    });
+    // Export
+    document.getElementById('exportBtn').addEventListener('click', ()=>{
+      const blob = new Blob([JSON.stringify(rows, null, 2)], {type:'application/json'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'magaza_rakamlari_'+Date.now()+'.json'; a.click();
+      URL.revokeObjectURL(url);
+    });
+    // Clear
+    document.getElementById('clearBtn').addEventListener('click', ()=>{
+      if (confirm('Tüm veriler silinsin mi? (localStorage)')) {
+        rows = [];
+        try { localStorage.removeItem(STORAGE_KEY); } catch {}
+        render();
+      }
+    });
+
+    render();
+  </script>
+</body>
+</html>
